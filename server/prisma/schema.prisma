@@ -1,0 +1,157 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Severity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum DeliveryType {
+  IN_APP
+  EMAIL
+  SMS
+}
+
+enum VisibilityScope {
+  ORGANIZATION
+  TEAM
+  USER
+}
+
+enum AlertStatus {
+  ACTIVE
+  EXPIRED
+  ARCHIVED
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String
+  teamId    String?  @map("team_id")
+  isAdmin   Boolean  @default(false) @map("is_admin")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  team               Team?                @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  createdAlerts      Alert[]              @relation("CreatedByUser")
+  userAlerts         UserAlert[]
+  alertPreferences   UserAlertPreference[]
+  notificationLogs   NotificationDelivery[]
+
+  @@map("users")
+}
+
+model Team {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  users      User[]
+  teamAlerts TeamAlert[]
+
+  @@map("teams")
+}
+
+model Alert {
+  id                String         @id @default(uuid())
+  title             String
+  message           String         @db.Text
+  severity          Severity
+  deliveryType      DeliveryType   @default(IN_APP) @map("delivery_type")
+  reminderFrequency Int            @default(120) @map("reminder_frequency")
+  startTime         DateTime       @map("start_time")
+  expiryTime        DateTime?      @map("expiry_time")
+  status            AlertStatus    @default(ACTIVE)
+  createdById       String         @map("created_by_id")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  createdBy            User                   @relation("CreatedByUser", fields: [createdById], references: [id])
+  userAlerts           UserAlert[]
+  teamAlerts           TeamAlert[]
+  organizationAlert    OrganizationAlert?
+  userPreferences      UserAlertPreference[]
+  notificationDeliveries NotificationDelivery[]
+
+  @@index([status, startTime, expiryTime])
+  @@map("alerts")
+}
+
+model OrganizationAlert {
+  id        String   @id @default(uuid())
+  alertId   String   @unique @map("alert_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  alert Alert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+
+  @@map("organization_alerts")
+}
+
+model TeamAlert {
+  id        String   @id @default(uuid())
+  alertId   String   @map("alert_id")
+  teamId    String   @map("team_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  alert Alert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  team  Team  @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([alertId, teamId])
+  @@map("team_alerts")
+}
+
+model UserAlert {
+  id        String   @id @default(uuid())
+  alertId   String   @map("alert_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  alert Alert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([alertId, userId])
+  @@map("user_alerts")
+}
+
+model UserAlertPreference {
+  id              String    @id @default(uuid())
+  userId          String    @map("user_id")
+  alertId         String    @map("alert_id")
+  isRead          Boolean   @default(false) @map("is_read")
+  isSnoozed       Boolean   @default(false) @map("is_snoozed")
+  snoozeUntil     DateTime? @map("snooze_until")
+  lastReminderAt  DateTime? @map("last_reminder_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  alert Alert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, alertId])
+  @@index([isSnoozed, snoozeUntil])
+  @@map("user_alert_preferences")
+}
+
+model NotificationDelivery {
+  id          String       @id @default(uuid())
+  alertId     String       @map("alert_id")
+  userId      String       @map("user_id")
+  deliveryType DeliveryType @map("delivery_type")
+  deliveredAt DateTime     @default(now()) @map("delivered_at")
+  success     Boolean      @default(true)
+
+  alert Alert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([alertId, userId, deliveredAt])
+  @@map("notification_deliveries")
+}
